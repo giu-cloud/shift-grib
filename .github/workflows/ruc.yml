@@ -66,7 +66,9 @@ jobs:
       - name: Pubblica
         run: |
           ls gribs/*.grb2 > /dev/null 2>&1 || { echo "Nessuna corsa nuova in questo giro."; exit 0; }
-          bash tools/archivio.sh gribs/*.grb2
+          # 6/12: come in gribs.yml, un archivio che fallisce non ferma la pubblicazione; il passo fallisce alla fine
+          arch=0
+          bash tools/archivio.sh gribs/*.grb2 || arch=1
           # in gribs solo le ultime 8 (un recupero all'indietro ne porta di più: quelle vanno solo in archivio)
           gh release upload gribs $(ls gribs/*.grb2 | sort -r | head -8) --clobber
           # le ultime 8 corse, come gli altri modelli
@@ -74,6 +76,7 @@ jobs:
             gh release delete-asset gribs "$n" -y || true
           done
           python tools/build_gribs.py --index gribs
+          [ "$arch" = 0 ] || { echo "::error::archivio incompleto in questo giro: vedi gli avvisi sopra"; exit 1; }
 
       - name: Quadratini (release tiles)
         continue-on-error: true
