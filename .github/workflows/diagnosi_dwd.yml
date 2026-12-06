@@ -1,32 +1,26 @@
 name: Diagnosi DWD (temporaneo)
-# 6/12/2026: i file nuovi di ICON-EU sono su griglia icosaedrica: c'è ancora una versione su griglia regolare? Ci sono le coordinate (CLAT/CLON)?
-# Da togliere quando ICON-EU è sistemato.
+# 6/12/2026: ICON-EU ora c'è solo sulla griglia icosaedrica. Prende qualche file di prova (con CLAT e CLON) e li mette sul ramo diag/dwd-campioni,
+# per scrivere l'interpolazione sulla griglia regolare. Da togliere quando ICON-EU è sistemato.
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
-  guarda:
+  campioni:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Elenchi della struttura v1
+      - name: Scarica e metti su un ramo
         run: |
-          set +e
-          L() { echo "=== $1"; curl -s "$1" | grep -o 'href="[^"]*"' | sed 's/href=//;s/"//g' | grep -v '^\.\./$' | head -${2:-80} | tr '\n' ' '; echo; }
-          L https://opendata.dwd.de/weather/nwp/
-          L https://opendata.dwd.de/weather/nwp/v1/
-          L https://opendata.dwd.de/weather/nwp/v1/m/
-          L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/
-          L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/ 400
-          L https://opendata.dwd.de/weather/nwp/v1/m/icon/p/ 40
-          L https://opendata.dwd.de/weather/lib/cdo/
-          L https://opendata.dwd.de/weather/lib/
-          for v in CLAT CLON HSURF FR_LAND; do L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/$v/; done
-          d=$(date -u +%Y-%m-%d)
-          L "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/U_10M/r/${d}T00:00/"
-          echo "=== content.log"
-          for u in https://opendata.dwd.de/weather/nwp/v1/content.log.bz2 https://opendata.dwd.de/weather/nwp/content.log.bz2; do
-            curl -s -o c.bz2 "$u" && ls -la c.bz2 && bzcat c.bz2 > c.txt 2>/dev/null && wc -l c.txt && \
-            grep -i 'icon-eu' c.txt | grep -iv '/p/[A-Z_0-9]*/\(lvt1\|r\)/' | head -20; \
-            grep -i 'icon-eu' c.txt | grep -i -E 'clat|clon|hsurf|regular|rll|lat-lon|grid' | head -20; \
-            grep -o '/v1/m/[^/]*/' c.txt | sort | uniq -c | head -30
-          done
+          set -e
+          R=https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p
+          d=$(date -u +%Y-%m-%d)T00:00
+          mkdir c && cd c
+          g() { curl -sf -o "$1" "$2" && ls -la "$1"; }
+          g clat.grib2 "$R/CLAT/r/$d/s/PT000H00M.grib2"
+          g clon.grib2 "$R/CLON/r/$d/s/PT000H00M.grib2"
+          for v in U_10M V_10M VMAX_10M T_2M; do g $v.grib2 "$R/$v/r/$d/s/PT012H00M.grib2"; done
+          for v in T FI U; do g ${v}_850.grib2 "$R/$v/lvt1/100/lv1/85000/r/$d/s/PT012H00M.grib2"; done
+          echo "$d" > corsa.txt
+          git init -q && git checkout -q --orphan c && git add . && git -c user.name=diag -c user.email=diag@users.noreply.github.com commit -qm "campioni ICON-EU $d"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/diag/dwd-campioni
