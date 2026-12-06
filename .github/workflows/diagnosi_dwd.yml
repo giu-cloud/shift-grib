@@ -1,22 +1,27 @@
 name: Diagnosi DWD (temporaneo)
-# 6/12/2026: ICON-EU non si trova più dal 3/12 ("nessuna corsa icon-eu trovata"). Guarda che cosa risponde il server del
-# DWD dai lavori di GitHub. Da togliere quando ICON-EU è sistemato.
+# 6/12/2026: ICON-EU non si trova più dal 3/12 ("nessuna corsa icon-eu trovata"). Dal 6/12 il server risponde 404 su
+# /weather/nwp/icon-eu/: sotto /weather/nwp/ restano snow4/, v1/ e content.log.bz2. Qui si cerca dove sono finiti i file.
+# Da togliere quando ICON-EU è sistemato.
 on:
   workflow_dispatch:
 jobs:
   guarda:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Risposte del server
+      - name: Dove sono finiti i file di ICON-EU
         run: |
           set +e
           R=https://opendata.dwd.de/weather/nwp
-          for u in "$R/" "$R/icon-eu/" "$R/icon-eu/grib/" "$R/icon-eu/grib/00/" "$R/icon-eu/grib/00/u_10m/" "$R/icon-eu/grib/06/u_10m/" "$R/icon/grib/00/" ; do
-            echo "== $u"; curl -s -o /tmp/p.html -w "HTTP %{http_code}, %{size_download} byte, redirect: %{redirect_url}\n" --max-time 60 "$u"; head -c 1500 /tmp/p.html | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 1200; echo
+          for u in "$R/v1/" "$R/v1/m/" ; do
+            echo "== $u"; curl -s --max-time 60 "$u" | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 1500; echo
           done
-          echo "== un file atteso (corsa di oggi 00, passo 120)"
-          d=$(date -u +%Y%m%d)
-          curl -s -o /dev/null -w "HTTP %{http_code}, %{size_download} byte\n" --max-time 60 "$R/icon-eu/grib/00/u_10m/icon-eu_europe_regular-lat-lon_single-level_${d}00_120_U_10M.grib2.bz2"
-          echo "== i nomi che ci sono davvero (u_10m, corsa 00)"
-          curl -s --max-time 60 "$R/icon-eu/grib/00/u_10m/" | grep -o 'href="[^"]*"' | head -8
+          echo "== content.log: righe con icon-eu e U_10M (prime 15)"
+          curl -s --max-time 300 -o /tmp/c.bz2 "$R/content.log.bz2"; ls -la /tmp/c.bz2
+          bzcat /tmp/c.bz2 | grep -i "icon-eu" | grep -i "u_10m" | head -15
+          echo "== content.log: tutte le cartelle di primo e secondo livello con icon-eu"
+          bzcat /tmp/c.bz2 | grep -i "icon-eu" | awk -F'|' '{print $1}' | sed -E 's#/[^/]*$##' | sort -u | head -40
+          echo "== content.log: formato di una riga qualsiasi"
+          bzcat /tmp/c.bz2 | head -3
+          echo "== content.log: pressione (profilo) icon-eu, T a 850 (prime 5)"
+          bzcat /tmp/c.bz2 | grep -i "icon-eu" | grep -i "pressure" | grep -i "_t\b\|/t/\|_T\.\|850" | head -5
