@@ -20,6 +20,33 @@ assets() {
   [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 0
 }
 
+# 6/12/2026: il giro delle 07:30 UTC è fallito perché un "gh release view" è fallito per un momento e la "create" ha trovato
+# la release già fatta ("Release.tag_name already exists"). Ora la release si cerca e si crea con tre tentativi, e una
+# create che fallisce perché la release c'è già non ferma niente. Anche il caricamento ha tre tentativi; se un file non
+# entra lo stesso, si va avanti con gli altri e il lavoro fallisce alla fine, così l'avviso arriva ma il resto è archiviato.
+ensure_release() {
+  local tag="$1" title="$2" notes="$3" k
+  for k in 1 2 3; do
+    gh release view "$tag" > /dev/null 2>&1 && return 0
+    gh release create "$tag" --latest=false --title "$title" --notes "$notes" > /dev/null 2>&1 && return 0
+    echo "::warning::release $tag non trovata e non creata (tentativo $k), riprovo"
+    sleep $(( k * 10 ))
+  done
+  gh release view "$tag" > /dev/null
+}
+
+upload() {
+  local tag="$1" f="$2" k
+  for k in 1 2 3; do
+    gh release upload "$tag" "$f" --clobber && return 0
+    echo "::warning::$(basename "$f") non caricato in $tag (tentativo $k), riprovo"
+    sleep $(( k * 15 ))
+  done
+  return 1
+}
+
+fail=0
+
 notes_main="Tutte le corse del mese, per il banco di prova. ECMWF: dati aperti, CC-BY-4.0. ICON-EU: dati aperti del DWD. ICON-2I: dati aperti ItaliaMeteo-Arpae (MeteoHub). GFS: dati aperti NOAA. AROME e ARPEGE: dati aperti Météo-France, Licence Ouverte 2.0. Correnti e onde del Mediterraneo: generated using E.U. Copernicus Marine Service Information."
 notes_ruc="ICON-2I-RUC, tutte le corse del mese (ogni 3 ore), per il banco di prova. Dati aperti ItaliaMeteo-Arpae (MeteoHub)."
 notes_prof="Profilo verticale per Lens (temperatura, quota geopotenziale e vento a 1000-700 hPa, temperatura a 2 m), tutte le corse del mese. ECMWF: dati aperti, CC-BY-4.0. ICON-EU: dati aperti del DWD."
@@ -45,8 +72,13 @@ for f in "$@"; do
       count[$tag]=$(assets "$tag")
     fi
   fi
-  gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --latest=false --title "$title" --notes "$notes"
-  gh release upload "$tag" "$f" --clobber
+  if ! ensure_release "$tag" "$title" "$notes"; then
+    echo "::error::release $tag non disponibile: $n non archiviato"; fail=1; continue
+  fi
+  if ! upload "$tag" "$f"; then
+    echo "::error::$n non archiviato in $tag dopo tre tentativi"; fail=1; continue
+  fi
   count[$tag]=$(( ${count[$tag]} + 1 ))
   echo "$n -> $tag"
 done
+exit $fail
