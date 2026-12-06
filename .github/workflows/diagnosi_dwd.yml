@@ -1,5 +1,5 @@
 name: Diagnosi DWD (temporaneo)
-# 6/12/2026: con la struttura nuova del DWD i file di ICON-EU arrivano ma "nessun campo utilizzabile": che griglia hanno?
+# 6/12/2026: i file nuovi di ICON-EU sono su griglia icosaedrica: c'è ancora una versione su griglia regolare? Ci sono le coordinate (CLAT/CLON)?
 # Da togliere quando ICON-EU è sistemato.
 on:
   workflow_dispatch:
@@ -8,33 +8,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pip install -q numpy eccodes
-      - name: Che griglia hanno i file nuovi
+      - name: Elenchi della struttura v1
         run: |
           set +e
-          R=https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p
+          L() { echo "=== $1"; curl -s "$1" | grep -o 'href="[^"]*"' | sed 's/href=//;s/"//g' | grep -v '^\.\./$' | head -${2:-80} | tr '\n' ' '; echo; }
+          L https://opendata.dwd.de/weather/nwp/
+          L https://opendata.dwd.de/weather/nwp/v1/
+          L https://opendata.dwd.de/weather/nwp/v1/m/
+          L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/
+          L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/ 400
+          L https://opendata.dwd.de/weather/nwp/v1/m/icon/p/ 40
+          L https://opendata.dwd.de/weather/lib/cdo/
+          L https://opendata.dwd.de/weather/lib/
+          for v in CLAT CLON HSURF FR_LAND; do L https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/$v/; done
           d=$(date -u +%Y-%m-%d)
-          curl -s -o u.grib2 "$R/U_10M/r/${d}T00:00/s/PT012H00M.grib2"; ls -la u.grib2
-          curl -s -o t.grib2 "$R/T/lvt1/100/lv1/85000/r/${d}T00:00/s/PT012H00M.grib2"; ls -la t.grib2
-          curl -s "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/U_10M/r/${d}T00:00/s/" | grep -o 'href="[^"]*"' | head -3
-          curl -s "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/U_10M/" | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 600; echo
-          python - <<'P'
-          import eccodes as ec
-          for f in ("u.grib2", "t.grib2"):
-              with open(f, "rb") as fh:
-                  h = ec.codes_grib_new_from_file(fh)
-                  if h is None:
-                      print(f, "nessun messaggio"); continue
-                  for k in ("shortName", "gridType", "packingType", "Ni", "Nj", "numberOfDataPoints", "latitudeOfFirstGridPointInDegrees",
-                            "latitudeOfLastGridPointInDegrees", "longitudeOfFirstGridPointInDegrees", "longitudeOfLastGridPointInDegrees",
-                            "iDirectionIncrementInDegrees", "jDirectionIncrementInDegrees", "iScansNegatively", "jScansPositively", "jPointsAreConsecutive",
-                            "typeOfLevel", "level", "dataDate", "dataTime", "stepRange"):
-                      try:
-                          print(f, k, ec.codes_get(h, k))
-                      except Exception as e:
-                          print(f, k, "?", e)
-                  ec.codes_release(h)
-          P
+          L "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/U_10M/r/${d}T00:00/"
+          echo "=== content.log"
+          for u in https://opendata.dwd.de/weather/nwp/v1/content.log.bz2 https://opendata.dwd.de/weather/nwp/content.log.bz2; do
+            curl -s -o c.bz2 "$u" && ls -la c.bz2 && bzcat c.bz2 > c.txt 2>/dev/null && wc -l c.txt && \
+            grep -i 'icon-eu' c.txt | grep -iv '/p/[A-Z_0-9]*/\(lvt1\|r\)/' | head -20; \
+            grep -i 'icon-eu' c.txt | grep -i -E 'clat|clon|hsurf|regular|rll|lat-lon|grid' | head -20; \
+            grep -o '/v1/m/[^/]*/' c.txt | sort | uniq -c | head -30
+          done
