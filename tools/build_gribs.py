@@ -496,16 +496,31 @@ def build_ecmwf_0p1(box, out_dir):
     return build_ecmwf(box, out_dir, resol="0p1")
 
 
+# 6/12/2026: dal 3/12 il DWD ha tolto la vecchia struttura (/weather/nwp/icon-eu/grib/HH/var/..._.grib2.bz2, ora 404).
+# I file stanno in /weather/nwp/v1/m/<modello>/p/<VAR>/[lvt1/100/lv1/<Pa>/]r/<AAAA-MM-GG>T<HH>:00/s/PT<HHH>H00M.grib2,
+# non compressi; le corse sono ogni 3 ore (quelle lunghe, fino a 120 ore, restano le 00, 06, 12 e 18).
+DWD_V1 = "https://opendata.dwd.de/weather/nwp/v1/m"
+
+
+def dwd_v1(model, var, t, step, lev_hpa=None):
+    lev = f"/lvt1/100/lv1/{int(lev_hpa * 100)}" if lev_hpa is not None else ""
+    return f"{DWD_V1}/{model}/p/{var}{lev}/r/{t:%Y-%m-%dT%H}:00/s/PT{step:03d}H00M.grib2"
+
+
+def dwd_payload(raw):
+    """I file del DWD: GRIB2 così com'è, o compresso bz2 (struttura vecchia)."""
+    return bz2.decompress(raw) if raw[:3] == b"BZh" else raw
+
+
 def build_icon_eu(box, out_dir):
-    root = "https://opendata.dwd.de/weather/nwp/icon-eu/grib"
     def name(t, var, step):
-        return f"{root}/{t:%H}/{var.lower()}/icon-eu_europe_regular-lat-lon_single-level_{t:%Y%m%d%H}_{step:03d}_{var}.grib2.bz2"
+        return dwd_v1("icon-eu", var, t, step)
     runs = recent_runs(lambda t: len(http_get(name(t, "U_10M", 120), tries=1, timeout=30)) > 1000, hours=(0, 6, 12, 18))
     steps = list(range(0, 49)) + list(range(51, 121, 3))
     def one(run):
         def get(step, var):
             try:
-                return bz2.decompress(http_get(name(run, var, step)))
+                return dwd_payload(http_get(name(run, var, step)))
             except Exception:
                 if var == "VMAX_10M":
                     return b""              # le raffiche non ci sono all'ora zero: non è un errore
@@ -740,18 +755,17 @@ def fi_to_gh(msg):
 
 def build_profilo_icon_eu(box, out_dir):
     """ICON-EU (DWD, 0,0625° sfoltito a 0,25°): T, FI (in gh), U, V a 1000-950-925-900-850-700 hPa e T_2M."""
-    root = "https://opendata.dwd.de/weather/nwp/icon-eu/grib"
     def pl(t, var, step, lev):
-        return f"{root}/{t:%H}/{var.lower()}/icon-eu_europe_regular-lat-lon_pressure-level_{t:%Y%m%d%H}_{step:03d}_{lev}_{var}.grib2.bz2"
+        return dwd_v1("icon-eu", var, t, step, lev)
     def sl(t, var, step):
-        return f"{root}/{t:%H}/{var.lower()}/icon-eu_europe_regular-lat-lon_single-level_{t:%Y%m%d%H}_{step:03d}_{var}.grib2.bz2"
+        return dwd_v1("icon-eu", var, t, step)
     runs = recent_runs(lambda t: len(http_get(pl(t, "T", 120, 850), tries=1, timeout=30)) > 1000, hours=(0, 12))
     steps = [s for s in PROFILE_STEPS if s <= 120]
     levels = (1000, 950, 925, 900, 850, 700)
     def one(run):
         def get(url):
             try:
-                return bz2.decompress(http_get(url, tries=2))
+                return dwd_payload(http_get(url, tries=2))
             except Exception as e:
                 print(f"  profilo-icon-eu: manca {url.rsplit('/', 1)[-1]} ({e})", file=sys.stderr)
                 return b""
