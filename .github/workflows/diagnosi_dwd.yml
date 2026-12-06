@@ -9,19 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Dove sono finiti i file di ICON-EU
+      - name: Nomi dei file di ICON-EU nella struttura nuova
         run: |
           set +e
           R=https://opendata.dwd.de/weather/nwp
-          for u in "$R/v1/" "$R/v1/m/" ; do
-            echo "== $u"; curl -s --max-time 60 "$u" | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 1500; echo
-          done
-          echo "== content.log: righe con icon-eu e U_10M (prime 15)"
-          curl -s --max-time 300 -o /tmp/c.bz2 "$R/content.log.bz2"; ls -la /tmp/c.bz2
-          bzcat /tmp/c.bz2 | grep -i "icon-eu" | grep -i "u_10m" | head -15
-          echo "== content.log: tutte le cartelle di primo e secondo livello con icon-eu"
-          bzcat /tmp/c.bz2 | grep -i "icon-eu" | awk -F'|' '{print $1}' | sed -E 's#/[^/]*$##' | sort -u | head -40
-          echo "== content.log: formato di una riga qualsiasi"
-          bzcat /tmp/c.bz2 | head -3
-          echo "== content.log: pressione (profilo) icon-eu, T a 850 (prime 5)"
-          bzcat /tmp/c.bz2 | grep -i "icon-eu" | grep -i "pressure" | grep -i "_t\b\|/t/\|_T\.\|850" | head -5
+          curl -s --max-time 300 -o /tmp/c.bz2 "$R/content.log.bz2"
+          bzcat /tmp/c.bz2 | grep "^./v1/m/icon-eu/" > /tmp/eu.txt; wc -l /tmp/eu.txt
+          echo "== variabili"; awk -F/ '{print $6}' /tmp/eu.txt | sort -u | tr '\n' ' '; echo
+          for v in V_10M VMAX_10M T_2M T FI U V; do echo "== $v"; grep "/p/$v/" /tmp/eu.txt | sort | head -4; done
+          echo "== corse presenti"; grep "/p/U_10M/" /tmp/eu.txt | awk -F/ '{print $8}' | sort -u
+          echo "== passi della corsa più recente di U_10M"; r=$(grep "/p/U_10M/" /tmp/eu.txt | awk -F/ '{print $8}' | sort -u | tail -1); grep "/p/U_10M/r/$r/" /tmp/eu.txt | awk -F/ '{print $10}' | sort | tr '\n' ' '; echo
