@@ -1,0 +1,22 @@
+name: Diagnosi DWD (temporaneo)
+# 6/12/2026: ICON-EU non si trova più dal 3/12 ("nessuna corsa icon-eu trovata"). Guarda che cosa risponde il server del
+# DWD dai lavori di GitHub. Da togliere quando ICON-EU è sistemato.
+on:
+  workflow_dispatch:
+jobs:
+  guarda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Risposte del server
+        run: |
+          set +e
+          R=https://opendata.dwd.de/weather/nwp
+          for u in "$R/" "$R/icon-eu/" "$R/icon-eu/grib/" "$R/icon-eu/grib/00/" "$R/icon-eu/grib/00/u_10m/" "$R/icon-eu/grib/06/u_10m/" "$R/icon/grib/00/" ; do
+            echo "== $u"; curl -s -o /tmp/p.html -w "HTTP %{http_code}, %{size_download} byte, redirect: %{redirect_url}\n" --max-time 60 "$u"; head -c 1500 /tmp/p.html | sed 's/<[^>]*>/ /g' | tr -s ' \n' | head -c 1200; echo
+          done
+          echo "== un file atteso (corsa di oggi 00, passo 120)"
+          d=$(date -u +%Y%m%d)
+          curl -s -o /dev/null -w "HTTP %{http_code}, %{size_download} byte\n" --max-time 60 "$R/icon-eu/grib/00/u_10m/icon-eu_europe_regular-lat-lon_single-level_${d}00_120_U_10M.grib2.bz2"
+          echo "== i nomi che ci sono davvero (u_10m, corsa 00)"
+          curl -s --max-time 60 "$R/icon-eu/grib/00/u_10m/" | grep -o 'href="[^"]*"' | head -8
