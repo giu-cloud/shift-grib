@@ -11,7 +11,8 @@ Modelli:
   ecmwf-0p1  la stessa previsione IFS distribuita a 0,1 gradi (circa 9 km, dal 20 ottobre 2026): vento a 10 m, raffiche
            e pressione, ogni 3 ore fino a 144. Esce circa due ore dopo la 0,25.
   icon-eu  ICON-EU del servizio meteorologico tedesco (DWD, dati aperti), 0,0625 gradi (circa 7 km), vento a 10 m e
-           raffiche, ogni ora fino a 48 ore e poi ogni 3 fino a 120.
+           raffiche, ogni ora fino a 48 ore e poi ogni 3 fino a 120. Dal 3/12/2026 il DWD lo dà solo sulla griglia del
+           modello (icosaedrica): qui si interpola sulla stessa griglia regolare di prima (vedi icon_regrid).
 
   arome    AROME di Météo-France (dati aperti, Licence Ouverte 2.0), 0,025 gradi (circa 2,5 km), solo vento a 10 m,
            ogni ora fino a 51 ore. Dominio 37,5-55,4 N e 12 O-16 E. I file si trovano chiedendo l'elenco del jeu de
@@ -94,8 +95,12 @@ def http_get(url, headers=None, tries=3, timeout=120):
 
 def crop_message(h, box, stride=1):
     """Ritaglia un campo su griglia regolare lat/lon. Restituisce un nuovo messaggio GRIB (bytes) o None.
-    Con [stride] > 1 tiene un punto ogni [stride] per lato (maglia più larga, per il profilo verticale)."""
-    if ec.codes_get(h, "gridType") != "regular_ll":
+    Con [stride] > 1 tiene un punto ogni [stride] per lato (maglia più larga, per il profilo verticale).
+    I campi ICON sulla griglia icosaedrica (ICON-EU dal 3/12/2026) si interpolano prima sulla griglia regolare: icon_regrid."""
+    gt = ec.codes_get(h, "gridType")
+    if gt == "unstructured_grid":
+        return icon_regrid(h, box, stride)
+    if gt != "regular_ll":
         return None
     ni, nj = ec.codes_get(h, "Ni"), ec.codes_get(h, "Nj")
     la1 = ec.codes_get(h, "latitudeOfFirstGridPointInDegrees"); la2 = ec.codes_get(h, "latitudeOfLastGridPointInDegrees")
@@ -131,6 +136,119 @@ def crop_message(h, box, stride=1):
             ec.codes_set(c, "bitmapPresent", 1)
         ec.codes_set(c, "bitsPerValue", 12)
         ec.codes_set_values(c, sub.flatten())
+        return ec.codes_get_message(c)
+    finally:
+        ec.codes_release(c)
+
+
+# ICON sulla griglia icosaedrica (6/12/2026). Dal 3/12 il DWD dà ICON-EU solo sulla griglia del modello (unstructured_grid,
+# griglia numero 62, 768.608 celle), non più anche su quella regolare a 0,0625°. Si rifà la griglia regolare di prima: punti
+# ai multipli di 0,0625° dentro l'area, valori interpolati in modo lineare tra i tre centri di cella più vicini (triangoli di
+# Delaunay sui centri). Le coordinate dei centri (CLAT, CLON) si scaricano una volta; i pesi si calcolano una volta per area.
+ICON_GRIDS = {62: ("icon-eu", 0.0625)}          # numero della griglia -> (modello del DWD, passo della griglia regolare di prima)
+_icon_xy = {}                                   # numero della griglia -> (lat, lon) dei centri, in gradi
+_icon_w = {}                                    # (griglia, area, stride) -> (lats, lons, indici, pesi, fuori)
+
+
+def icon_coords(grid):
+    if grid in _icon_xy:
+        return _icon_xy[grid]
+    model = ICON_GRIDS[grid][0]
+    t = dt.datetime.utcnow().replace(minute=0, second=0, microsecond=0)
+    t -= dt.timedelta(hours=t.hour % 3)
+    last = None
+    for k in range(10):                         # l'ultima corsa che ha già CLAT e CLON (sono uguali in tutte)
+        run = t - dt.timedelta(hours=3 * k)
+        try:
+            xy = []
+            for var in ("CLAT", "CLON"):
+                raw = dwd_payload(http_get(dwd_v1(model, var, run, 0), tries=2))
+                g = ec.codes_new_from_message(raw)
+                try:
+                    if ec.codes_get(g, "numberOfGridUsed") != grid:
+                        raise IOError(f"{var}: griglia {ec.codes_get(g, 'numberOfGridUsed')}, non {grid}")
+                    xy.append(ec.codes_get_values(g).astype(np.float64))
+                finally:
+                    ec.codes_release(g)
+            _icon_xy[grid] = (xy[0], xy[1])
+            print(f"  {model}: coordinate della griglia {grid} dalla corsa {run:%Y-%m-%d %HZ} ({len(xy[0])} celle)")
+            return _icon_xy[grid]
+        except Exception as e:
+            last = e
+    raise IOError(f"{model}: coordinate della griglia {grid} non trovate ({last})")
+
+
+def icon_weights(grid, box, stride):
+    key = (grid, tuple(box), stride)
+    if key in _icon_w:
+        return _icon_w[key]
+    from scipy.spatial import Delaunay
+    lat, lon = icon_coords(grid)
+    res = ICON_GRIDS[grid][1]
+    latmin, latmax, lonmin, lonmax = box
+    lats = np.arange(math.ceil(latmin / res - 1e-6), math.floor(latmax / res + 1e-6) + 1, stride) * res
+    lons = np.arange(math.ceil(lonmin / res - 1e-6), math.floor(lonmax / res + 1e-6) + 1, stride) * res
+    if len(lats) < 2 or len(lons) < 2:
+        _icon_w[key] = None
+        return None
+    m = 0.5                                     # celle anche un po' fuori dall'area, per i triangoli del bordo
+    sel = np.where((lat >= latmin - m) & (lat <= latmax + m) & (lon >= lonmin - m) & (lon <= lonmax + m))[0]
+    if len(sel) < 3:
+        _icon_w[key] = None
+        return None
+    c = math.cos(math.radians((latmin + latmax) / 2))   # piano locale: le distanze in longitudine contano per il coseno
+    tri = Delaunay(np.column_stack([lon[sel] * c, lat[sel]]))
+    LO, LA = np.meshgrid(lons, lats)            # righe da sud a nord, colonne da ovest a est
+    q = np.column_stack([LO.ravel() * c, LA.ravel()])
+    simp = tri.find_simplex(q)
+    T = tri.transform[simp]
+    b = np.einsum("ijk,ik->ij", T[:, :2, :], q - T[:, 2, :])
+    w = np.column_stack([b, 1.0 - b.sum(axis=1)])
+    idx = sel[tri.simplices[simp]]
+    out = simp < 0                              # fuori dal dominio del modello
+    w[out] = 0.0
+    idx[out] = 0
+    _icon_w[key] = (lats, lons, idx, w, out)
+    return _icon_w[key]
+
+
+def icon_regrid(h, box, stride=1):
+    """Un campo ICON sulla griglia icosaedrica, interpolato sulla griglia regolare di prima dentro [box]: messaggio GRIB o None."""
+    try:
+        grid = ec.codes_get(h, "numberOfGridUsed")
+    except Exception:
+        return None
+    if grid not in ICON_GRIDS:
+        return None
+    lat, _ = icon_coords(grid)
+    vals = ec.codes_get_values(h)
+    if len(vals) != len(lat):
+        return None
+    W = icon_weights(grid, box, stride)
+    if W is None:
+        return None
+    lats, lons, idx, w, out = W
+    missing = ec.codes_get(h, "missingValue")
+    bad = vals == missing
+    sub = (vals[idx] * w).sum(axis=1)
+    sub[out | bad[idx].any(axis=1)] = missing
+    res = ICON_GRIDS[grid][1] * stride
+    c = ec.codes_clone(h)
+    try:
+        ec.codes_set(c, "gridDefinitionTemplateNumber", 0)        # da griglia icosaedrica a regolare lat/lon
+        ec.codes_set(c, "Ni", len(lons)); ec.codes_set(c, "Nj", len(lats))
+        ec.codes_set(c, "latitudeOfFirstGridPointInDegrees", float(lats[0]))
+        ec.codes_set(c, "latitudeOfLastGridPointInDegrees", float(lats[-1]))
+        ec.codes_set(c, "longitudeOfFirstGridPointInDegrees", float(lons[0] % 360.0))
+        ec.codes_set(c, "longitudeOfLastGridPointInDegrees", float(lons[-1] % 360.0))
+        ec.codes_set(c, "iDirectionIncrementInDegrees", res)
+        ec.codes_set(c, "jDirectionIncrementInDegrees", res)
+        ec.codes_set(c, "iScansNegatively", 0); ec.codes_set(c, "jScansPositively", 1)   # come la griglia regolare di prima
+        ec.codes_set(c, "packingType", "grid_simple")
+        if np.any(sub == missing):
+            ec.codes_set(c, "bitmapPresent", 1)
+        ec.codes_set(c, "bitsPerValue", 12)
+        ec.codes_set_values(c, sub)
         return ec.codes_get_message(c)
     finally:
         ec.codes_release(c)

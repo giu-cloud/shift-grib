@@ -54,7 +54,7 @@ jobs:
           python-version: "3.12"
 
       - name: Strumenti
-        run: pip install numpy requests eccodes
+        run: pip install numpy requests eccodes scipy
 
       - name: Elenco di ciò che è già in archivio
         run: |
