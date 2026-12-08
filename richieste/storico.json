@@ -1,37 +1,29 @@
 {
- "nota": "Coda per storico.yml: dati delle regate nuove del banco 0.51 (Giraglia 2024-2026, 151 Miglia 2026), 24/11/2026.",
+ "nota": "Coda per storico.yml: la Palermo-Montecarlo 2016 (F60, la regata di Giano con Cuor di Leone), banco 8/12/2026.",
  "richieste": [
   {
-   "cosa": "era5,gefs,ascat,metar,gfs,ecmwf",
-   "da": "2024-06-09",
-   "a": "2024-06-16",
-   "yb": "",
+   "cosa": "ybprova",
+   "da": "",
+   "a": "",
+   "yb": "pm2016,palermomontecarlo2016,pm16,palermo2016",
    "area": "",
-   "regata": "loropiana2024"
+   "regata": "pm2016"
   },
   {
-   "cosa": "era5,gefs,ascat,metar,gfs,ecmwf",
-   "da": "2025-06-08",
-   "a": "2025-06-17",
-   "yb": "",
+   "cosa": "yb",
+   "da": "",
+   "a": "",
+   "yb": "pm2016",
    "area": "",
-   "regata": "loropiana2025"
+   "regata": "pm2016"
   },
   {
-   "cosa": "era5,gefs,ascat,metar,gfs,ecmwf",
-   "da": "2026-06-14",
-   "a": "2026-06-23",
+   "cosa": "era5,gfs",
+   "da": "2016-08-19",
+   "a": "2016-08-26",
    "yb": "",
    "area": "",
-   "regata": "loropiana2026"
-  },
-  {
-   "cosa": "era5,gefs,ascat,metar,gfs,ecmwf",
-   "da": "2026-05-27",
-   "a": "2026-06-03",
-   "yb": "",
-   "area": "",
-   "regata": "151miglia2026"
+   "regata": "pm2016"
   }
  ]
 }
