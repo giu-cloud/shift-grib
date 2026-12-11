@@ -1,29 +1,13 @@
 {
- "nota": "Coda per storico.yml: la Palermo-Montecarlo 2016 (F60, la regata di Giano con Cuor di Leone), banco 8/12/2026.",
+ "nota": "Coda per storico.yml: S65 (meteo in anticipo o in ritardo, Palermo-Roma al largo), banco 11/12/2026: ECMWF 0,25 00z e 12z ed ERA5, 20/1/2023-3/1/2026.",
  "richieste": [
   {
-   "cosa": "ybprova",
-   "da": "",
-   "a": "",
-   "yb": "pm2016,palermomontecarlo2016,pm16,palermo2016",
-   "area": "",
-   "regata": "pm2016"
-  },
-  {
-   "cosa": "yb",
-   "da": "",
-   "a": "",
-   "yb": "pm2016",
-   "area": "",
-   "regata": "pm2016"
-  },
-  {
-   "cosa": "era5,gfs",
-   "da": "2016-08-19",
-   "a": "2016-08-26",
+   "cosa": "ecmwf,era5",
+   "da": "2023-01-18",
+   "a": "2026-01-03",
    "yb": "",
    "area": "",
-   "regata": "pm2016"
+   "regata": "s65"
   }
  ]
 }
